@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from 'react';
-import { ApiError, createPost, deletePost, listPosts, login, logout, me, PostPage, User } from './api';
+import { ApiError, createPost, deletePost, listPosts, login, logout, me, PostPage, updatePost, User } from './api';
 import { formatDate } from './formatDate';
 
 export default function App() {
@@ -58,6 +58,7 @@ function Board({ user, onSignedOut }: { user: User; onSignedOut: () => void }) {
   const [open, setOpen] = useState<number | null>(null);
   const [error, setError] = useState('');
   const [form, setForm] = useState({ title: '', content: '' });
+  const [editing, setEditing] = useState<{ id: number; title: string; content: string; error: string } | null>(null);
 
   // 401 이면 세션이 끝난 것이므로 로그인 화면으로 돌아간다
   const fail = (e: ApiError) => (e.status === 401 ? onSignedOut() : setError(e.message));
@@ -107,7 +108,23 @@ function Board({ user, onSignedOut }: { user: User; onSignedOut: () => void }) {
     load();
   };
 
-  const signOut = () => logout().then(onSignedOut).catch(fail);
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!editing) return;
+    const { id, title, content } = editing;
+    setEditing({ ...editing, error: '' });
+    try {
+      await updatePost(id, { title, content });
+      setEditing((cur) => (cur?.id === id ? null : cur));
+      load();
+    } catch (err) {
+      const failure = err as ApiError;
+      if (failure.status === 401) onSignedOut();
+      else setEditing((cur) => (cur?.id === id ? { ...cur, error: failure.message } : cur));
+    }
+  };
+
+  const signOut =() => logout().then(onSignedOut).catch(fail);
 
   return (
     <>
@@ -138,8 +155,28 @@ function Board({ user, onSignedOut }: { user: User; onSignedOut: () => void }) {
             <span className="meta" title={formatDate(p.createdAt).full}>{p.author} · {formatDate(p.createdAt).short}</span>
             {open === p.id && (
               <div className="body">
-                <p>{p.content}</p>
-                {p.authorId === user.id && <button className="ghost" onClick={() => remove(p.id)}>삭제</button>}
+                {editing?.id === p.id ? (
+                  <form onSubmit={save} className="edit">
+                    <input aria-label="제목 수정" maxLength={255} value={editing.title} onChange={(e) => setEditing({ ...editing, title: e.target.value })} />
+                    <textarea aria-label="내용 수정" rows={5} maxLength={4000} value={editing.content} onChange={(e) => setEditing({ ...editing, content: e.target.value })} />
+                    <div className="actions">
+                      <button type="submit">저장</button>
+                      <button type="button" className="ghost" onClick={() => setEditing(null)}>취소</button>
+                    </div>
+                    {editing.error && <p className="error">{editing.error}</p>}
+                  </form>
+                ) : (
+                  <>
+                    <p>{p.content}</p>
+                    {p.updatedAt && <span className="meta">수정됨 · {formatDate(p.updatedAt).full}</span>}
+                    {p.authorId === user.id && (
+                      <div className="actions">
+                        <button className="ghost" onClick={() => setEditing({ id: p.id, title: p.title, content: p.content, error: '' })}>수정</button>
+                        <button className="ghost" onClick={() => remove(p.id)}>삭제</button>
+                      </div>
+                    )}
+                  </>
+                )}
               </div>
             )}
           </li>
