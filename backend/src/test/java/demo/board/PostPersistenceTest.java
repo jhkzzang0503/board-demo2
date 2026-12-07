@@ -4,6 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.file.Path;
+import java.sql.DriverManager;
+import java.sql.SQLException;
+import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.builder.SpringApplicationBuilder;
@@ -16,10 +19,14 @@ class PostPersistenceTest {
     @TempDir
     Path dir;
 
+    private String url() {
+        return "jdbc:h2:file:" + dir.resolve("board").toAbsolutePath().toString().replace((char) 92, '/');
+    }
+
     private ConfigurableApplicationContext start() {
         return new SpringApplicationBuilder(BoardApplication.class).run(
                 "--server.port=0",
-                "--spring.datasource.url=jdbc:h2:file:" + dir.resolve("board").toAbsolutePath().toString().replace((char) 92, '/'),
+                "--spring.datasource.url=" + url(),
                 "--spring.datasource.username=sa",
                 "--spring.datasource.password=");
     }
@@ -52,6 +59,32 @@ class PostPersistenceTest {
 
             Long next = posts.save(new Post("다음 글", "내용", "개발자")).getId();
             assertThat(next).isGreaterThan(before.getId());
+        }
+    }
+
+    @Test
+    void V2_저장소의_옛_글은_수정_시각이_없고_수정_결과는_재시작해도_남는다() throws SQLException {
+        Flyway.configure().dataSource(url(), "sa", "").target("2").load().migrate();
+        try (var db = DriverManager.getConnection(url(), "sa", ""); var sql = db.createStatement()) {
+            sql.executeUpdate("insert into post (title, content, author, created_at) "
+                    + "values ('옛 글', '내용', '개발자', current_timestamp)");
+        }
+
+        Post edited;
+        try (var app = start()) {
+            var posts = app.getBean(PostRepository.class);
+            Post old = posts.findAllByOrderByIdDesc().get(0);
+            assertThat(old.getUpdatedAt()).isNull();
+
+            old.edit("고친 글", "고친 내용");
+            posts.save(old);
+            edited = posts.findById(old.getId()).orElseThrow();
+        }
+        try (var app = start()) {
+            var posts = app.getBean(PostRepository.class);
+            assertThat(posts.findById(edited.getId()).orElseThrow()).usingRecursiveComparison().isEqualTo(edited);
+            assertThat(edited.getTitle()).isEqualTo("고친 글");
+            assertThat(edited.getUpdatedAt()).isNotNull();
         }
     }
 
