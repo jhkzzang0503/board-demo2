@@ -17,3 +17,5 @@ button.title { background: none; color: inherit; padding: 0; font-weight: 700; t
 .empty { color: #6b7686; text-align: center; }
 .pager { display: flex; justify-content: center; align-items: center; gap: 12px; }
 button:disabled { opacity: .4; cursor: default; }
+.edit { display: grid; gap: 8px; margin-top: 8px; }
+.actions { display: flex; gap: 12px; }
