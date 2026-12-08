@@ -27,7 +27,7 @@ const csrfToken = () =>
 
 const fetchCsrfToken = () => call<void>('/api/auth/csrf');
 
-async function call<T>(path: string, init?: RequestInit): Promise<T> {
+export async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (init?.method && init.method !== 'GET') {
     if (!csrfToken()) await fetchCsrfToken();
