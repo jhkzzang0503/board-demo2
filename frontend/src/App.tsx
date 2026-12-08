@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { ApiError, createPost, deletePost, listPosts, login, logout, me, PostPage, User } from './api';
 import { formatDate } from './formatDate';
+import PostEditForm from './PostEditForm';
 
 export default function App() {
   // undefined: 로그인 여부 확인 중 · null: 비로그인
@@ -136,10 +137,12 @@ function Board({ user, onSignedOut }: { user: User; onSignedOut: () => void }) {
           <li key={p.id} className="card">
             <button className="title" onClick={() => setOpen(open === p.id ? null : p.id)}>{p.title}</button>
             <span className="meta" title={formatDate(p.createdAt).full}>{p.author} · {formatDate(p.createdAt).short}</span>
+            {p.updatedAt && <span className="meta" title={formatDate(p.updatedAt).full}>수정됨 · {formatDate(p.updatedAt).short}</span>}
             {open === p.id && (
               <div className="body">
                 <p>{p.content}</p>
                 {p.authorId === user.id && <button className="ghost" onClick={() => remove(p.id)}>삭제</button>}
+                {p.authorId === user.id && <PostEditForm post={p} onSaved={load} onSignedOut={onSignedOut} />}
               </div>
             )}
           </li>
