@@ -122,6 +122,54 @@ class PostControllerTest {
     }
 
     @Test
+    void 작성자가_수정하면_새_제목_본문과_수정_시각이_조회된다() throws Exception {
+        var created = write("원래 제목", "원래 본문");
+        long id = created.body().get("id").asLong();
+        assertThat(created.body().get("updatedAt").isNull()).isTrue();
+
+        var updated = client.write("PUT", "/api/posts/" + id, Map.of("title", "  새 제목  ", "content", "새 본문"));
+        assertThat(updated.status()).isEqualTo(200);
+
+        var read = client.get("/api/posts/" + id).body();
+        assertThat(read.get("title").asText()).isEqualTo("새 제목");
+        assertThat(read.get("content").asText()).isEqualTo("새 본문");
+        assertThat(read.get("updatedAt").isTextual()).isTrue();
+        assertThat(read.get("authorId").asLong()).isEqualTo(me.id());
+    }
+
+    @Test
+    void 남과_비로그인의_수정은_거부되고_원문은_남는다() throws Exception {
+        long id = write("원래 제목", "원래 본문").body().get("id").asLong();
+        var change = Map.of("title", "바꾼 제목", "content", "바꾼 본문");
+
+        for (UserRole role : UserRole.values()) {
+            var other = new ApiClient(port);
+            other.login(ApiClient.createUser(users, encoder, role));
+            assertThat(other.write("PUT", "/api/posts/" + id, change).status()).isEqualTo(403);
+        }
+        assertThat(new ApiClient(port).write("PUT", "/api/posts/" + id, change).status()).isEqualTo(401);
+
+        Post saved = posts.findById(id).orElseThrow();
+        assertThat(saved.getTitle()).isEqualTo("원래 제목");
+        assertThat(saved.getContent()).isEqualTo("원래 본문");
+        assertThat(saved.getUpdatedAt()).isNull();
+    }
+
+    @Test
+    void 빈_제목으로는_수정되지_않는다() throws Exception {
+        long id = write("원래 제목", "원래 본문").body().get("id").asLong();
+
+        for (String title : new String[] {"", "   "}) {
+            var reply = client.write("PUT", "/api/posts/" + id, Map.of("title", title, "content", "새 본문"));
+            assertThat(reply.status()).isEqualTo(400);
+        }
+
+        Post saved = posts.findById(id).orElseThrow();
+        assertThat(saved.getTitle()).isEqualTo("원래 제목");
+        assertThat(saved.getUpdatedAt()).isNull();
+    }
+
+    @Test
     void 없는_글은_404() throws Exception {
         var read = client.get("/api/posts/999999");
         assertThat(read.status()).isEqualTo(404);
