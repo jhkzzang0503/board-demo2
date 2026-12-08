@@ -51,6 +51,10 @@ function Login({ initialError, onLogin }: { initialError: string; onLogin: (user
 
 function Board({ user, onSignedOut }: { user: User; onSignedOut: () => void }) {
   const [posts, setPosts] = useState<Post[]>([]);
+  // search: 요청할 조건 · shown: 지금 화면의 목록이 어떤 조건의 결과인지 (null 이면 아직 못 받음)
+  const [search, setSearch] = useState({ q: '', page: 0 });
+  const [shown, setShown] = useState<{ q: string; page: number; totalPages: number } | null>(null);
+  const [keyword, setKeyword] = useState('');
   const [open, setOpen] = useState<number | null>(null);
   const [error, setError] = useState('');
   const [form, setForm] = useState({ title: '', content: '' });
@@ -58,8 +62,32 @@ function Board({ user, onSignedOut }: { user: User; onSignedOut: () => void }) {
   // 401 이면 세션이 끝난 것이므로 로그인 화면으로 돌아간다
   const fail = (e: ApiError) => (e.status === 401 ? onSignedOut() : setError(e.message));
 
-  const load = () => listPosts().then(setPosts).catch(fail);
-  useEffect(() => { load(); }, []);
+  const load = () => setSearch((s) => ({ ...s }));
+  useEffect(() => {
+    // 늦게 도착한 이전 조건의 응답은 버린다
+    let stale = false;
+    listPosts(search.q, search.page).then((r) => {
+      if (stale) return;
+      // 마지막 글을 지워 페이지가 비면 남은 마지막 페이지로
+      if (r.items.length === 0 && r.page > 0) {
+        setSearch({ q: search.q, page: Math.max(r.totalPages - 1, 0) });
+        return;
+      }
+      setPosts(r.items);
+      setShown({ q: search.q, page: r.page, totalPages: r.totalPages });
+    }).catch((e: ApiError) => { if (!stale) fail(e); });
+    return () => { stale = true; };
+  }, [search]);
+
+  const goTo = (q: string, page: number) => {
+    setError('');
+    setSearch({ q, page });
+  };
+
+  const find = (e: FormEvent) => {
+    e.preventDefault();
+    goTo(keyword.trim(), 0);
+  };
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -67,7 +95,9 @@ function Board({ user, onSignedOut }: { user: User; onSignedOut: () => void }) {
     try {
       await createPost(form);
       setForm({ title: '', content: '' });
-      load();
+      // 새 글이 보이도록 검색을 풀고 첫 페이지로
+      setKeyword('');
+      setSearch({ q: '', page: 0 });
     } catch (err) {
       fail(err as ApiError);
     }
@@ -95,6 +125,14 @@ function Board({ user, onSignedOut }: { user: User; onSignedOut: () => void }) {
         {error && <p className="error">{error}</p>}
       </form>
 
+      <form onSubmit={find} className="search" role="search">
+        <input aria-label="검색어" placeholder="제목 · 본문 · 작성자 검색" maxLength={100} value={keyword} onChange={(e) => setKeyword(e.target.value)} />
+        <button type="submit">검색</button>
+        {search.q && <button type="button" onClick={() => { setKeyword(''); goTo('', 0); }}>전체 보기</button>}
+      </form>
+
+      {shown?.totalPages === 0 && <p className="empty">{shown.q ? '검색 결과가 없습니다' : '게시글이 없습니다'}</p>}
+
       <ul className="list">
         {posts.map((p) => (
           <li key={p.id} className="card">
@@ -109,6 +147,14 @@ function Board({ user, onSignedOut }: { user: User; onSignedOut: () => void }) {
           </li>
         ))}
       </ul>
+
+      {shown && shown.totalPages > 1 && (
+        <nav className="pager" aria-label="페이지">
+          <button type="button" disabled={shown.page === 0} onClick={() => goTo(shown.q, shown.page - 1)}>이전</button>
+          <span>{shown.page + 1} / {shown.totalPages}</span>
+          <button type="button" disabled={shown.page + 1 >= shown.totalPages} onClick={() => goTo(shown.q, shown.page + 1)}>다음</button>
+        </nav>
+      )}
     </>
   );
 }
