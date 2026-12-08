@@ -75,6 +75,11 @@ function Board({ user, onSignedOut }: { user: User; onSignedOut: () => void }) {
     return () => { stale = true; };
   }, [view]);
 
+  // 공지 영역(#5)에 적용된 검색어 · 페이지를 알린다. 값이 같은 재조회에는 보내지 않는다
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent('board:list-query', { detail: { q: view.q, page: view.page } }));
+  }, [view.q, view.page]);
+
   const load = () => setView((v) => ({ ...v }));
 
   const search = (e: FormEvent) => {
