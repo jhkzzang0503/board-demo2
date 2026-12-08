@@ -47,7 +47,7 @@ class PostControllerTest {
 
         var list = client.get("/api/posts");
         assertThat(list.status()).isEqualTo(200);
-        assertThat(list.body().get(0).get("title").asText()).isEqualTo("첫 글");
+        assertThat(list.body().get("items").get(0).get("title").asText()).isEqualTo("첫 글");
     }
 
     @Test
@@ -141,6 +141,52 @@ class PostControllerTest {
         var blank = write("   ", "내용");
         assertThat(blank.status()).isEqualTo(400);
         assertThat(blank.code()).isEqualTo("INVALID_INPUT");
+    }
+
+    @Test
+    void 제목_본문_작성자로_검색하고_최신순이다() throws Exception {
+        String word = "Find" + System.nanoTime();
+        Long byTitle = posts.save(new Post("제목 " + word, "내용", "개발자")).getId();
+        Long byContent = posts.save(new Post("제목", "본문 " + word, "개발자")).getId();
+        Long byAuthor = posts.save(new Post("제목", "내용", word)).getId();
+
+        var found = client.get("/api/posts?q=" + word.toLowerCase());
+
+        assertThat(found.status()).isEqualTo(200);
+        assertThat(found.body().get("items").findValuesAsText("id"))
+                .containsExactly(byAuthor.toString(), byContent.toString(), byTitle.toString());
+    }
+
+    @Test
+    void 검색_결과가_없으면_빈_목록이다() throws Exception {
+        var found = client.get("/api/posts?q=none" + System.nanoTime());
+
+        assertThat(found.status()).isEqualTo(200);
+        assertThat(found.body().get("items").size()).isZero();
+        assertThat(found.body().get("totalPages").asInt()).isZero();
+    }
+
+    @Test
+    void 스물한_건은_20건과_1건으로_나뉜다() throws Exception {
+        String word = "page" + System.nanoTime();
+        for (int i = 0; i < 21; i++) {
+            posts.save(new Post(word + " " + i, "내용", "개발자"));
+        }
+
+        var first = client.get("/api/posts?q=" + word).body();
+        var second = client.get("/api/posts?q=" + word + "&page=1").body();
+
+        assertThat(first.get("items").size()).isEqualTo(20);
+        assertThat(first.get("totalPages").asInt()).isEqualTo(2);
+        assertThat(first.get("items").get(0).get("title").asText()).isEqualTo(word + " 20");
+        assertThat(second.get("items").size()).isEqualTo(1);
+        assertThat(second.get("items").get(0).get("title").asText()).isEqualTo(word + " 0");
+    }
+
+    @Test
+    void 잘못된_검색_조건은_400() throws Exception {
+        assertThat(client.get("/api/posts?page=-1").status()).isEqualTo(400);
+        assertThat(client.get("/api/posts?q=" + "a".repeat(101)).status()).isEqualTo(400);
     }
 
     @Test

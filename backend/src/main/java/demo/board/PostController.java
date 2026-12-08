@@ -3,6 +3,9 @@ package demo.board;
 import jakarta.validation.Valid;
 import java.util.List;
 import java.util.Map;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -11,6 +14,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
@@ -25,10 +29,21 @@ public class PostController {
         this.posts = posts;
     }
 
-    /** 목록. 페이지 나누기는 일부러 없다 — 시연 이슈로 남겨 둔다. */
+    private static final int PAGE_SIZE = 20;
+
+    public record PostPage(List<Post> items, int page, int totalPages) {
+    }
+
+    /** 목록 · 검색(제목 · 본문 · 작성자). 최신순 20건씩이며 page 는 0 부터다. */
     @GetMapping
-    public List<Post> list() {
-        return posts.findAllByOrderByIdDesc();
+    public PostPage list(@RequestParam(defaultValue = "") String q, @RequestParam(defaultValue = "0") int page) {
+        if (q.length() > 100 || page < 0 || page > 1_000_000) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "검색 조건을 확인하세요");
+        }
+        String keyword = q.strip();
+        Page<Post> found = posts.findByTitleContainingIgnoreCaseOrContentContainingIgnoreCaseOrAuthorContainingIgnoreCase(
+                keyword, keyword, keyword, PageRequest.of(page, PAGE_SIZE, Sort.by(Sort.Direction.DESC, "id")));
+        return new PostPage(found.getContent(), page, found.getTotalPages());
     }
 
     /** 전체 글 수. */
