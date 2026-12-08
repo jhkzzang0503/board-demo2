@@ -47,7 +47,7 @@ class PostControllerTest {
 
         var list = client.get("/api/posts");
         assertThat(list.status()).isEqualTo(200);
-        assertThat(list.body().get(0).get("title").asText()).isEqualTo("첫 글");
+        assertThat(list.body().get("items").get(0).get("title").asText()).isEqualTo("첫 글");
     }
 
     @Test
@@ -119,6 +119,102 @@ class PostControllerTest {
 
         assertThat(client.write("DELETE", "/api/posts/" + id, null).status()).isEqualTo(204);
         assertThat(client.get("/api/posts/count").body().get("count").asLong()).isEqualTo(before);
+    }
+
+    private ApiClient.Reply edit(ApiClient who, long id, String title, String content) throws Exception {
+        return who.write("PUT", "/api/posts/" + id, Map.of("title", title, "content", content));
+    }
+
+    @Test
+    void 작성자가_수정하면_새_제목과_본문과_수정_시각이_조회된다() throws Exception {
+        var created = write("원래 제목", "원래 내용").body();
+        long id = created.get("id").asLong();
+        assertThat(created.get("updatedAt").isNull()).isTrue();
+        var before = client.get("/api/posts/" + id).body();
+
+        var updated = edit(client, id, "  새 제목  ", "새 내용");
+        assertThat(updated.status()).isEqualTo(200);
+
+        var read = client.get("/api/posts/" + id).body();
+        assertThat(read.get("title").asText()).isEqualTo("새 제목");
+        assertThat(read.get("content").asText()).isEqualTo("새 내용");
+        assertThat(read.get("updatedAt").isTextual()).isTrue();
+        assertThat(read.get("updatedAt")).isEqualTo(updated.body().get("updatedAt"));
+        assertThat(read.get("createdAt")).isEqualTo(before.get("createdAt"));
+        assertThat(read.get("author")).isEqualTo(before.get("author"));
+        assertThat(read.get("authorId").asLong()).isEqualTo(me.id());
+    }
+
+    @Test
+    void 수정_본문의_작성자와_시각은_무시한다() throws Exception {
+        long id = write("제목", "내용").body().get("id").asLong();
+        var other = ApiClient.createUser(users, encoder, UserRole.ADMIN);
+
+        var updated = client.write("PUT", "/api/posts/" + id, Map.of("title", "새 제목", "content", "새 내용",
+                "author", "관리자", "authorId", other.id(), "updatedAt", "2000-01-01T00:00:00"));
+
+        assertThat(updated.status()).isEqualTo(200);
+        assertThat(updated.body().get("author").asText()).isEqualTo(me.displayName());
+        assertThat(updated.body().get("authorId").asLong()).isEqualTo(me.id());
+        assertThat(updated.body().get("updatedAt").asText()).doesNotStartWith("2000-");
+    }
+
+    private void assertUnchanged(long id) {
+        Post post = posts.findById(id).orElseThrow();
+        assertThat(post.getTitle()).isEqualTo("원래 제목");
+        assertThat(post.getContent()).isEqualTo("원래 내용");
+        assertThat(post.getUpdatedAt()).isNull();
+    }
+
+    @Test
+    void 다른_사용자와_비로그인은_수정할_수_없고_원문이_남는다() throws Exception {
+        long id = write("원래 제목", "원래 내용").body().get("id").asLong();
+
+        for (UserRole role : UserRole.values()) {
+            var other = new ApiClient(port);
+            other.login(ApiClient.createUser(users, encoder, role));
+            var reply = edit(other, id, "바꾼 제목", "바꾼 내용");
+            assertThat(reply.status()).isEqualTo(403);
+            assertThat(reply.code()).isEqualTo("FORBIDDEN");
+        }
+        var anonymous = edit(new ApiClient(port), id, "바꾼 제목", "바꾼 내용");
+        assertThat(anonymous.status()).isEqualTo(401);
+        assertThat(anonymous.code()).isEqualTo("AUTH_REQUIRED");
+
+        var noCsrf = client.send("PUT", "/api/posts/" + id, Map.of("title", "바꾼 제목", "content", "바꾼 내용"), null);
+        assertThat(noCsrf.status()).isEqualTo(403);
+        assertThat(noCsrf.code()).isEqualTo("CSRF_INVALID");
+        assertUnchanged(id);
+    }
+
+    @Test
+    void 작성자_없는_글은_아무도_수정할_수_없다() throws Exception {
+        long id = posts.save(new Post("원래 제목", "원래 내용", "관리자")).getId();
+        assertThat(edit(client, id, "바꾼 제목", "바꾼 내용").status()).isEqualTo(403);
+        assertUnchanged(id);
+    }
+
+    @Test
+    void 수정도_빈_값과_길이_초과는_400_이고_원문이_남는다() throws Exception {
+        long id = write("원래 제목", "원래 내용").body().get("id").asLong();
+
+        for (String[] bad : new String[][] {{"", "내용"}, {"   ", "내용"}, {"가".repeat(256), "내용"},
+                {"제목", ""}, {"제목", "   "}, {"제목", "나".repeat(4001)}}) {
+            var reply = edit(client, id, bad[0], bad[1]);
+            assertThat(reply.status()).isEqualTo(400);
+            assertThat(reply.code()).isEqualTo("INVALID_INPUT");
+        }
+        assertThat(client.write("PUT", "/api/posts/" + id, Map.of("content", "내용")).status()).isEqualTo(400);
+        assertUnchanged(id);
+
+        assertThat(edit(client, id, "가".repeat(255), "나".repeat(4000)).status()).isEqualTo(200);
+    }
+
+    @Test
+    void 없는_글_수정은_404() throws Exception {
+        var reply = edit(client, 999999, "제목", "내용");
+        assertThat(reply.status()).isEqualTo(404);
+        assertThat(reply.code()).isEqualTo("NOT_FOUND");
     }
 
     @Test
