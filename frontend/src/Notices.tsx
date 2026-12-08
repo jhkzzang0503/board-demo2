@@ -6,8 +6,13 @@ type Notice = { id: number; title: string; content: string; author: string; pinn
 
 const emptyForm = { title: '', content: '', pinned: true };
 
-/** 게시글 목록 위의 공지 영역. 게시글 목록 API 와 따로 불러온다. */
-export default function Notices({ user, onSignedOut, q = '' }: { user: User; onSignedOut: () => void; q?: string }) {
+/**
+ * 게시글 목록 위의 공지 영역. 게시글 목록 API 와 따로 불러온다.
+ * 목록의 검색어 · 페이지(0부터)는 window 의 'board:list-query' 이벤트로 받는다.
+ */
+export default function Notices({ user, onSignedOut }: { user: User; onSignedOut: () => void }) {
+  const [query, setQuery] = useState({ q: '', page: 0 });
+  const [version, setVersion] = useState(0); // 작성 · 고정 뒤 다시 불러오기
   const [notices, setNotices] = useState<Notice[]>([]);
   const [open, setOpen] = useState<number | null>(null);
   const [form, setForm] = useState(emptyForm);
@@ -16,8 +21,22 @@ export default function Notices({ user, onSignedOut, q = '' }: { user: User; onS
 
   const fail = (e: ApiError) => (e.status === 401 ? onSignedOut() : setError(e.message));
 
-  const load = () => call<Notice[]>(`/api/notices?q=${encodeURIComponent(q)}`).then(setNotices).catch(fail);
-  useEffect(() => { load(); }, [q]);
+  const load = () => setVersion((v) => v + 1);
+
+  useEffect(() => {
+    const onQuery = (e: Event) => setQuery((e as CustomEvent<{ q: string; page: number }>).detail);
+    window.addEventListener('board:list-query', onQuery);
+    return () => window.removeEventListener('board:list-query', onQuery);
+  }, []);
+
+  useEffect(() => {
+    // 검색어가 바뀐 뒤 늦게 온 이전 응답은 버린다
+    let stale = false;
+    call<Notice[]>(`/api/notices?q=${encodeURIComponent(query.q)}`)
+      .then((list) => { if (!stale) setNotices(list); })
+      .catch((e: ApiError) => { if (!stale) fail(e); });
+    return () => { stale = true; };
+  }, [query.q, version]);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -50,7 +69,7 @@ export default function Notices({ user, onSignedOut, q = '' }: { user: User; onS
       {error && <p className="error">{error}</p>}
 
       <ul className="list">
-        {notices.map((n) => (
+        {query.page === 0 && notices.map((n) => (
           <li key={n.id} className="card notice">
             <button className="title" onClick={() => setOpen(open === n.id ? null : n.id)}>
               [{n.pinned ? '공지' : '고정 해제'}] {n.title}
