@@ -47,7 +47,7 @@ class PostControllerTest {
 
         var list = client.get("/api/posts");
         assertThat(list.status()).isEqualTo(200);
-        assertThat(list.body().get(0).get("title").asText()).isEqualTo("첫 글");
+        assertThat(list.body().get("items").get(0).get("title").asText()).isEqualTo("첫 글");
     }
 
     @Test
@@ -122,6 +122,54 @@ class PostControllerTest {
     }
 
     @Test
+    void 작성자가_수정하면_새_제목_본문과_수정_시각이_조회된다() throws Exception {
+        var created = write("원래 제목", "원래 본문");
+        long id = created.body().get("id").asLong();
+        assertThat(created.body().get("updatedAt").isNull()).isTrue();
+
+        var updated = client.write("PUT", "/api/posts/" + id, Map.of("title", "  새 제목  ", "content", "새 본문"));
+        assertThat(updated.status()).isEqualTo(200);
+
+        var read = client.get("/api/posts/" + id).body();
+        assertThat(read.get("title").asText()).isEqualTo("새 제목");
+        assertThat(read.get("content").asText()).isEqualTo("새 본문");
+        assertThat(read.get("updatedAt").isTextual()).isTrue();
+        assertThat(read.get("authorId").asLong()).isEqualTo(me.id());
+    }
+
+    @Test
+    void 남과_비로그인의_수정은_거부되고_원문은_남는다() throws Exception {
+        long id = write("원래 제목", "원래 본문").body().get("id").asLong();
+        var change = Map.of("title", "바꾼 제목", "content", "바꾼 본문");
+
+        for (UserRole role : UserRole.values()) {
+            var other = new ApiClient(port);
+            other.login(ApiClient.createUser(users, encoder, role));
+            assertThat(other.write("PUT", "/api/posts/" + id, change).status()).isEqualTo(403);
+        }
+        assertThat(new ApiClient(port).write("PUT", "/api/posts/" + id, change).status()).isEqualTo(401);
+
+        Post saved = posts.findById(id).orElseThrow();
+        assertThat(saved.getTitle()).isEqualTo("원래 제목");
+        assertThat(saved.getContent()).isEqualTo("원래 본문");
+        assertThat(saved.getUpdatedAt()).isNull();
+    }
+
+    @Test
+    void 빈_제목으로는_수정되지_않는다() throws Exception {
+        long id = write("원래 제목", "원래 본문").body().get("id").asLong();
+
+        for (String title : new String[] {"", "   "}) {
+            var reply = client.write("PUT", "/api/posts/" + id, Map.of("title", title, "content", "새 본문"));
+            assertThat(reply.status()).isEqualTo(400);
+        }
+
+        Post saved = posts.findById(id).orElseThrow();
+        assertThat(saved.getTitle()).isEqualTo("원래 제목");
+        assertThat(saved.getUpdatedAt()).isNull();
+    }
+
+    @Test
     void 없는_글은_404() throws Exception {
         var read = client.get("/api/posts/999999");
         assertThat(read.status()).isEqualTo(404);
@@ -141,6 +189,52 @@ class PostControllerTest {
         var blank = write("   ", "내용");
         assertThat(blank.status()).isEqualTo(400);
         assertThat(blank.code()).isEqualTo("INVALID_INPUT");
+    }
+
+    @Test
+    void 제목_본문_작성자로_검색하고_최신순이다() throws Exception {
+        String word = "Find" + System.nanoTime();
+        Long byTitle = posts.save(new Post("제목 " + word, "내용", "개발자")).getId();
+        Long byContent = posts.save(new Post("제목", "본문 " + word, "개발자")).getId();
+        Long byAuthor = posts.save(new Post("제목", "내용", word)).getId();
+
+        var found = client.get("/api/posts?q=" + word.toLowerCase());
+
+        assertThat(found.status()).isEqualTo(200);
+        assertThat(found.body().get("items").findValuesAsText("id"))
+                .containsExactly(byAuthor.toString(), byContent.toString(), byTitle.toString());
+    }
+
+    @Test
+    void 검색_결과가_없으면_빈_목록이다() throws Exception {
+        var found = client.get("/api/posts?q=none" + System.nanoTime());
+
+        assertThat(found.status()).isEqualTo(200);
+        assertThat(found.body().get("items").size()).isZero();
+        assertThat(found.body().get("totalPages").asInt()).isZero();
+    }
+
+    @Test
+    void 스물한_건은_20건과_1건으로_나뉜다() throws Exception {
+        String word = "page" + System.nanoTime();
+        for (int i = 0; i < 21; i++) {
+            posts.save(new Post(word + " " + i, "내용", "개발자"));
+        }
+
+        var first = client.get("/api/posts?q=" + word).body();
+        var second = client.get("/api/posts?q=" + word + "&page=1").body();
+
+        assertThat(first.get("items").size()).isEqualTo(20);
+        assertThat(first.get("totalPages").asInt()).isEqualTo(2);
+        assertThat(first.get("items").get(0).get("title").asText()).isEqualTo(word + " 20");
+        assertThat(second.get("items").size()).isEqualTo(1);
+        assertThat(second.get("items").get(0).get("title").asText()).isEqualTo(word + " 0");
+    }
+
+    @Test
+    void 잘못된_검색_조건은_400() throws Exception {
+        assertThat(client.get("/api/posts?page=-1").status()).isEqualTo(400);
+        assertThat(client.get("/api/posts?q=" + "a".repeat(101)).status()).isEqualTo(400);
     }
 
     @Test

@@ -3,14 +3,19 @@ package demo.board;
 import jakarta.validation.Valid;
 import java.util.List;
 import java.util.Map;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
@@ -25,10 +30,21 @@ public class PostController {
         this.posts = posts;
     }
 
-    /** 목록. 페이지 나누기는 일부러 없다 — 시연 이슈로 남겨 둔다. */
+    private static final int PAGE_SIZE = 20;
+
+    public record PostPage(List<Post> items, int page, int totalPages) {
+    }
+
+    /** 목록 · 검색(제목 · 본문 · 작성자). 최신순 20건씩이며 page 는 0 부터다. */
     @GetMapping
-    public List<Post> list() {
-        return posts.findAllByOrderByIdDesc();
+    public PostPage list(@RequestParam(defaultValue = "") String q, @RequestParam(defaultValue = "0") int page) {
+        if (q.length() > 100 || page < 0 || page > 1_000_000) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "검색 조건을 확인하세요");
+        }
+        String keyword = q.strip();
+        Page<Post> found = posts.findByTitleContainingIgnoreCaseOrContentContainingIgnoreCaseOrAuthorContainingIgnoreCase(
+                keyword, keyword, keyword, PageRequest.of(page, PAGE_SIZE, Sort.by(Sort.Direction.DESC, "id")));
+        return new PostPage(found.getContent(), page, found.getTotalPages());
     }
 
     /** 전체 글 수. */
@@ -47,6 +63,18 @@ public class PostController {
     public Post create(@Valid @RequestBody PostRequest req, @AuthenticationPrincipal BoardUser user) {
         // 제목 앞뒤 공백은 지운다 (#45). 공백만 있으면 @NotBlank 가 400 으로 막는다
         return posts.save(new Post(req.title().strip(), req.content(), user.getDisplayName(), user.getId()));
+    }
+
+    @PutMapping("/{id}")
+    public Post update(@PathVariable Long id, @Valid @RequestBody PostRequest req,
+            @AuthenticationPrincipal BoardUser user) {
+        Post post = get(id);
+        // 수정은 작성자만. 관리자도 남의 글은 고칠 수 없다
+        if (!user.getId().equals(post.getAuthorId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "작성자만 수정할 수 있습니다");
+        }
+        post.edit(req.title().strip(), req.content());
+        return posts.save(post);
     }
 
     @DeleteMapping("/{id}")
