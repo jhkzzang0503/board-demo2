@@ -12,3 +12,5 @@ button.title { background: none; color: inherit; padding: 0; font-weight: 700; t
 .meta { display: block; color: #6b7686; font-size: .85rem; margin-top: 4px; }
 .body p { white-space: pre-wrap; }
 .error { color: #c53030; margin: 0; }
+.edit-open { margin-left: 12px; }
+form.edit { display: grid; gap: 8px; margin-top: 12px; }
