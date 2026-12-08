@@ -6,6 +6,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 
 @Entity
 public class Post {
@@ -29,6 +30,9 @@ public class Post {
     @Column(nullable = false)
     private LocalDateTime createdAt;
 
+    /** 마지막 수정 시각. 수정한 적이 없으면 null. */
+    private LocalDateTime updatedAt;
+
     protected Post() {
     }
 
@@ -44,10 +48,19 @@ public class Post {
         this.createdAt = LocalDateTime.now();
     }
 
+    /** 제목 · 본문만 바꾼다. 작성자와 작성 시각은 그대로. */
+    public void edit(String title, String content) {
+        this.title = title;
+        this.content = content;
+        // 저장 칸(TIMESTAMP(6))에 맞춰 잘라, 수정 응답과 이후 조회 값이 같게 한다
+        this.updatedAt = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS);
+    }
+
     public Long getId() { return id; }
     public String getTitle() { return title; }
     public String getContent() { return content; }
     public String getAuthor() { return author; }
     public Long getAuthorId() { return authorId; }
     public LocalDateTime getCreatedAt() { return createdAt; }
+    public LocalDateTime getUpdatedAt() { return updatedAt; }
 }
