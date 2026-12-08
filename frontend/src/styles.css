@@ -12,3 +12,7 @@ button.title { background: none; color: inherit; padding: 0; font-weight: 700; t
 .meta { display: block; color: #6b7686; font-size: .85rem; margin-top: 4px; }
 .body p { white-space: pre-wrap; }
 .error { color: #c53030; margin: 0; }
+.card.notice { background: #fff9e8; border-color: #ecd9a0; }
+.badge { font-size: .75rem; font-weight: 700; color: #8a6100; margin-right: 8px; }
+.notice-form { display: grid; gap: 8px; margin-top: 8px; }
+button.ghost.pin { color: #2556c4; }
