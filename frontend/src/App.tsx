@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { ApiError, createPost, deletePost, listPosts, login, logout, me, Post, User } from './api';
+import EditPostForm from './EditPostForm';
 import { formatDate } from './formatDate';
 
 export default function App() {
@@ -53,6 +54,7 @@ function Board({ user, onSignedOut }: { user: User; onSignedOut: () => void }) {
   const [posts, setPosts] = useState<Post[]>([]);
   const [open, setOpen] = useState<number | null>(null);
   const [error, setError] = useState('');
+  const [editing, setEditing] = useState<number | null>(null);
   const [form, setForm] = useState({ title: '', content: '' });
 
   // 401 이면 세션이 끝난 것이므로 로그인 화면으로 돌아간다
@@ -98,12 +100,21 @@ function Board({ user, onSignedOut }: { user: User; onSignedOut: () => void }) {
       <ul className="list">
         {posts.map((p) => (
           <li key={p.id} className="card">
-            <button className="title" onClick={() => setOpen(open === p.id ? null : p.id)}>{p.title}</button>
+            <button className="title" onClick={() => { setOpen(open === p.id ? null : p.id); setEditing(null); }}>{p.title}</button>
             <span className="meta" title={formatDate(p.createdAt).full}>{p.author} · {formatDate(p.createdAt).short}</span>
-            {open === p.id && (
+            {p.updatedAt && <span className="meta">수정됨 {formatDate(p.updatedAt).full}</span>}
+            {open === p.id && editing === p.id && (
+              <EditPostForm post={p} onSaved={() => { setEditing(null); load(); }} onCancel={() => setEditing(null)} onSignedOut={onSignedOut} />
+            )}
+            {open === p.id && editing !== p.id && (
               <div className="body">
                 <p>{p.content}</p>
-                {p.authorId === user.id && <button className="ghost" onClick={() => remove(p.id)}>삭제</button>}
+                {p.authorId === user.id && (
+                  <>
+                    <button onClick={() => setEditing(p.id)}>수정</button>{' '}
+                    <button className="ghost" onClick={() => remove(p.id)}>삭제</button>
+                  </>
+                )}
               </div>
             )}
           </li>
